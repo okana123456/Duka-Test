@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Duka Dashboard - Fixed</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, sans-serif; background: #f3f4f6; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: white; border-radius: 16px; padding: 30px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        h1 { color: #059669; margin-bottom: 10px; }
+        .subtitle { color: #6b7280; margin-bottom: 30px; font-size: 14px; }
+        .step { background: #f9fafb; padding: 20px; border-radius: 12px; margin-bottom: 15px; }
+        .step-title { font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+        .step-num { background: #059669; color: white; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+        .step p { font-size: 14px; color: #4b5563; line-height: 1.6; }
+        code { background: #e5e7eb; padding: 2px 6px; border-radius: 4px; font-size: 13px; }
+        .input-group { margin: 20px 0; }
+        label { display: block; font-weight: 500; margin-bottom: 8px; font-size: 14px; }
+        input { width: 100%; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; }
+        input:focus { outline: none; border-color: #059669; box-shadow: 0 0 0 3px rgba(5,150,105,0.1); }
+        button { background: #059669; color: white; border: none; padding: 14px 24px; border-radius: 8px; font-weight: 600; cursor: pointer; width: 100%; }
+        button:hover { background: #047857; }
+        .demo-link { text-align: center; margin-top: 15px; font-size: 14px; color: #6b7280; }
+        .demo-link a { color: #059669; text-decoration: none; font-weight: 500; }
+        .error { background: #fee2e2; color: #b91c1c; padding: 12px; border-radius: 8px; margin: 15px 0; font-size: 14px; }
+        .loading { text-align: center; padding: 40px; }
+        .spinner { width: 40px; height: 40px; border: 4px solid #e5e7eb; border-top-color: #059669; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 15px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #dashboard { display: none; }
+        .success { background: #d1fae5; color: #065f46; padding: 12px; border-radius: 8px; margin: 15px 0; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="setup">
+            <h1>🏪 Duka Dashboard Setup</h1>
+            <p class="subtitle">One-link setup - Just publish your sheet and paste the URL</p>
+            
+            <div class="step">
+                <div class="step-title"><span class="step-num">1</span> Open your Google Sheet</div>
+                <p>Make sure it has these THREE tabs with these EXACT names:<br>
+                • <code>Inventory</code><br>
+                • <code>Daily_Sales</code><br>
+                • <code>Credit_Sales</code></p>
+            </div>
+            
+            <div class="step">
+                <div class="step-title"><span class="step-num">2</span> Publish your sheet</div>
+                <p>Go to <strong>File → Share → Publish to web</strong><br>
+                Select: <strong>Entire Document</strong> and <strong>Web page</strong><br>
+                Click <strong>Publish</strong></p>
+            </div>
+            
+            <div class="step">
+                <div class="step-title"><span class="step-num">3</span> Copy the Sheet URL</div>
+                <p>From your browser address bar, copy the URL. It looks like:<br>
+                <code>https://docs.google.com/spreadsheets/d/1ABC.../edit...</code></p>
+            </div>
+            
+            <div class="input-group">
+                <label>📎 Paste Your Google Sheet URL:</label>
+                <input type="text" id="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/...">
+            </div>
+            
+            <div class="input-group">
+                <label>🏪 Shop Name (optional):</label>
+                <input type="text" id="shopName" placeholder="e.g., Mama Njeri Duka">
+            </div>
+            
+            <div id="errorMsg" class="error" style="display:none;"></div>
+            
+            <button onclick="connectSheet()">🚀 Connect Dashboard</button>
+            
+            <p class="demo-link">Or <a href="#" onclick="loadDemo(); return false;">view demo with sample data</a></p>
+        </div>
+        
+        <div id="loading" style="display:none;">
+            <div class="loading">
+                <div class="spinner"></div>
+                <p>Loading your dashboard...</p>
+            </div>
+        </div>
+        
+        <div id="dashboard">
+            <h1>🏪 <span id="dashName">Dashboard</span></h1>
+            <div id="successMsg" class="success"></div>
+            <div id="dashboardContent"></div>
+            <button onclick="resetDashboard()">⚙️ Change Sheet</button>
+        </div>
+    </div>
+
+    <script>
+        let config = {};
+
+        // Extract spreadsheet ID from URL
+        function extractSheetId(url) {
+            const match = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+            return match ? match[1] : null;
+        }
+
+        // Auto-detect sheet GIDs
+        async function detectSheetGIDs(sheetId) {
+            // Try to fetch the sheet and parse the HTML to find GIDs
+            try {
+                const response = await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/edit`);
+                const html = await response.text();
+                
+                // Try to find GIDs in the HTML
+                const gidMatches = [...html.matchAll(/"gid"[:\s]+"?(\d+)"?/g)];
+                
+                if (gidMatches.length >= 3) {
+                    return {
+                        inventory: gidMatches[0][1],
+                        sales: gidMatches[1][1],
+                        credit: gidMatches[2][1]
+                    };
+                }
+            } catch(e) {
+                console.log('Could not auto-detect GIDs, using defaults');
+            }
+            
+            // Default GIDs (usually 0, 1, 2 for first three sheets)
+            return { inventory: '0', sales: '1', credit: '2' };
+        }
+
+        async function connectSheet() {
+            const url = document.getElementById('sheetUrl').value.trim();
+            const shopName = document.getElementById('shopName').value.trim() || 'My Duka';
+            
+            if (!url) {
+                showError('Please paste your Google Sheet URL');
+                return;
+            }
+            
+            const sheetId = extractSheetId(url);
+            if (!sheetId) {
+                showError('Invalid URL. Please copy the URL from your browser address bar');
+                return;
+            }
+            
+            hideError();
+            document.getElementById('setup').style.display = 'none';
+            document.getElementById('loading').style.display = 'block';
+            
+            try {
+                // Auto-detect GIDs
+                const gids = await detectSheetGIDs(sheetId);
+                console.log('Detected GIDs:', gids);
+                
+                // Save config
+                config = { sheetId, shopName, gids };
+                localStorage.setItem('dukaConfig', JSON.stringify(config));
+                
+                // Try to load data
+                await loadDashboard();
+                
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('dashboard').style.display = 'block';
+                document.getElementById('dashName').textContent = shopName;
+                document.getElementById('successMsg').innerHTML = `✅ Connected! Your dashboard will auto-update when you refresh the page.`;
+                
+            } catch(error) {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('setup').style.display = 'block';
+                showError(`Error: ${error.message}. Make sure your sheet is published and has Inventory, Daily_Sales, and Credit_Sales tabs.`);
+            }
+        }
+
+        async function fetchSheetData(sheetName) {
+            const gidMap = {
+                'Inventory': config.gids.inventory,
+                'Daily_Sales': config.gids.sales,
+                'Credit_Sales': config.gids.credit
+            };
+            
+            const gid = gidMap[sheetName];
+            const url = `https://docs.google.com/spreadsheets/d/${config.sheetId}/export?format=csv&gid=${gid}`;
+            
+            console.log(`Fetching ${sheetName} (GID: ${gid}):`, url);
+            
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`Failed to fetch ${sheetName}`);
+            
+            const text = await response.text();
+            console.log(`✅ ${sheetName} loaded (${text.length} chars)`);
+            return text;
+        }
+
+        async function loadDashboard() {
+            const inventoryCsv = await fetchSheetData('Inventory');
+            const salesCsv = await fetchSheetData('Daily_Sales');
+            const creditCsv = await fetchSheetData('Credit_Sales');
+            
+            // Parse CSVs (simplified)
+            const inventory = parseCSV(inventoryCsv);
+            const sales = parseCSV(salesCsv);
+            const credit = parseCSV(creditCsv);
+            
+            console.log('Parsed data:', {
+                inventory: inventory.length + ' products',
+                sales: sales.length + ' sales',
+                credit: credit.length + ' credits'
+            });
+            
+            // Display basic stats
+            document.getElementById('dashboardContent').innerHTML = `
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin: 20px 0;">
+                    <div style="background: #f9fafb; padding: 20px; border-radius: 12px; text-align: center;">
+                        <div style="font-size: 32px; font-weight: 700; color: #059669;">${inventory.length}</div>
+                        <div style="font-size: 14px; color: #6b7280;">Products</div>
+                    </div>
+                    <div style="background: #f9fafb; padding: 20px; border-radius: 12px; text-align: center;">
+                        <div style="font-size: 32px; font-weight: 700; color: #059669;">${sales.length}</div>
+                        <div style="font-size: 14px; color: #6b7280;">Sales</div>
+                    </div>
+                    <div style="background: #f9fafb; padding: 20px; border-radius: 12px; text-align: center;">
+                        <div style="font-size: 32px; font-weight: 700; color: #059669;">${credit.length}</div>
+                        <div style="font-size: 14px; color: #6b7280;">Credits</div>
+                    </div>
+                </div>
+                <p style="text-align: center; color: #6b7280; font-size: 14px; margin-top: 20px;">
+                    ✅ Dashboard connected successfully!<br>
+                    Now replace this HTML file with your full dashboard and it will work correctly.
+                </p>
+            `;
+        }
+
+        function parseCSV(csvText) {
+            const lines = csvText.split('\n').filter(line => line.trim());
+            if (lines.length < 2) return [];
+            
+            const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+            const rows = [];
+            
+            for (let i = 1; i < lines.length; i++) {
+                const values = lines[i].split(',').map(v => v.trim().replace(/^"|"$/g, ''));
+                const row = {};
+                headers.forEach((header, index) => {
+                    row[header] = values[index] || '';
+                });
+                rows.push(row);
+            }
+            
+            return rows;
+        }
+
+        function showError(msg) {
+            const errorDiv = document.getElementById('errorMsg');
+            errorDiv.textContent = msg;
+            errorDiv.style.display = 'block';
+        }
+
+        function hideError() {
+            document.getElementById('errorMsg').style.display = 'none';
+        }
+
+        function resetDashboard() {
+            localStorage.removeItem('dukaConfig');
+            document.getElementById('dashboard').style.display = 'none';
+            document.getElementById('setup').style.display = 'block';
+            document.getElementById('sheetUrl').value = '';
+        }
+
+        function loadDemo() {
+            document.getElementById('setup').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'block';
+            document.getElementById('dashName').textContent = 'Demo Duka';
+            document.getElementById('successMsg').innerHTML = `📊 Demo Mode - Showing sample data`;
+            document.getElementById('dashboardContent').innerHTML = `
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin: 20px 0;">
+                    <div style="background: #f9fafb; padding: 20px; border-radius: 12px; text-align: center;">
+                        <div style="font-size: 32px; font-weight: 700; color: #059669;">16</div>
+                        <div style="font-size: 14px; color: #6b7280;">Products</div>
+                    </div>
+                    <div style="background: #f9fafb; padding: 20px; border-radius: 12px; text-align: center;">
+                        <div style="font-size: 32px; font-weight: 700; color: #059669;">1,847</div>
+                        <div style="font-size: 14px; color: #6b7280;">Sales</div>
+                    </div>
+                    <div style="background: #f9fafb; padding: 20px; border-radius: 12px; text-align: center;">
+                        <div style="font-size: 32px; font-weight: 700; color: #059669;">4</div>
+                        <div style="font-size: 14px; color: #6b7280;">Credits</div>
+                    </div>
+                </div>
+                <p style="text-align: center; color: #6b7280; font-size: 14px; margin-top: 20px;">This is demo mode with sample data</p>
+            `;
+        }
+
+        // Auto-load if config exists
+        window.addEventListener('load', async () => {
+            const saved = localStorage.getItem('dukaConfig');
+            if (saved) {
+                config = JSON.parse(saved);
+                document.getElementById('setup').style.display = 'none';
+                document.getElementById('loading').style.display = 'block';
+                try {
+                    await loadDashboard();
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('dashboard').style.display = 'block';
+                    document.getElementById('dashName').textContent = config.shopName;
+                    document.getElementById('successMsg').innerHTML = `✅ Welcome back! Last loaded: ${new Date().toLocaleTimeString()}`;
+                } catch(e) {
+                    localStorage.removeItem('dukaConfig');
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('setup').style.display = 'block';
+                    showError('Could not load saved dashboard. Please reconnect.');
+                }
+            }
+        });
+    </script>
+</body>
+</html>
